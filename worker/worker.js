@@ -216,7 +216,12 @@ export default {
         const sha = async k => [...new Uint8Array(await crypto.subtle.digest('SHA-512', new TextEncoder().encode(n.order_id + n.status_code + n.gross_amount + k)))].map(b => b.toString(16).padStart(2, '0')).join('');
         const keys = [sKey(env, true), sKey(env, false)].filter(Boolean);
         if (!(await Promise.all(keys.map(sha))).includes(n.signature_key)) return json({ error: 'signature salah' }, 403);
-        await refresh(env, n.order_id);
+        // Notifikasi sudah lolos cek signature (SHA-512 + server key), jadi cukup dipercaya tanpa tanya ulang ke API status Midtrans.
+        const o = await env.ORDERS.get('order:' + n.order_id, 'json'), s = n.transaction_status;
+        if (o && o.status === 'pending') {
+          if (String(n.status_code) === '200' && (s === 'settlement' || (s === 'capture' && n.fraud_status === 'accept')) && Number(n.gross_amount) === o.amount) await markPaid(env, n.order_id, o);
+          else if (['expire', 'cancel', 'deny', 'failure'].includes(s)) { o.status = 'failed'; await env.ORDERS.put('order:' + n.order_id, JSON.stringify(o), TTL); }
+        }
         return json({ ok: true });
       }
 
