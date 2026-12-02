@@ -34,6 +34,9 @@ async function listFolder(env, folder) {
   return files;
 }
 
+// IP pengunjung: lewat proxy Vercel hanya dipercaya kalau x-proxy-secret cocok (secret PROXY_SECRET)
+const clientIp = (req, env) => (env.PROXY_SECRET && eq(req.headers.get('x-proxy-secret') || '', env.PROXY_SECRET) && req.headers.get('x-client-ip')) || req.headers.get('CF-Connecting-IP') || 'unknown';
+
 const mt = prod => prod
   ? { snap: 'https://app.midtrans.com/snap/v1/transactions', api: 'https://api.midtrans.com', js: 'https://app.midtrans.com/snap/snap.js' }
   : { snap: 'https://app.sandbox.midtrans.com/snap/v1/transactions', api: 'https://api.sandbox.midtrans.com', js: 'https://app.sandbox.midtrans.com/snap/snap.js' };
@@ -93,12 +96,14 @@ async function refresh(env, id) {
   if (!o) return null;
   let detail = '';
   if (o.status === 'pending') {
-    const r = await fetch(`${mt(o.prod).api}/v2/${id}/status`, { headers: { authorization: basic(env, o.prod) } });
-    const d = await r.json().catch(() => ({}));
+    const r = await fetch(`${mt(o.prod).api}/v2/${id}/status`, { headers: { authorization: basic(env, o.prod), accept: 'application/json', 'content-type': 'application/json', 'user-agent': 'rams-gallery/1.0' } });
+    const txt = await r.text().catch(() => '');
+    let d = {}; try { d = JSON.parse(txt); } catch (e) {}
+    const raw = txt.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
     const s = d.transaction_status;
     if ((s === 'settlement' || (s === 'capture' && d.fraud_status === 'accept')) && Number(d.gross_amount) === o.amount) await markPaid(env, id, o);
     else if (['expire', 'cancel', 'deny', 'failure'].includes(s)) { o.status = 'failed'; await env.ORDERS.put('order:' + id, JSON.stringify(o), TTL); }
-    else detail = s ? 'status Midtrans: ' + s : 'Midtrans menolak pengecekan (' + (d.status_code || r.status) + ': ' + (d.status_message || 'tanpa detail') + ')';
+    else detail = s ? 'status Midtrans: ' + s : 'Midtrans menolak pengecekan (' + (d.status_code || r.status) + ': ' + (d.status_message || raw || 'tanpa detail') + ')';
   }
   return Object.assign({}, o, { detail });
 }
@@ -133,7 +138,7 @@ export default {
     try {
       if (p === '/unlock' && req.method === 'POST') {
         if (!env.TOKEN_SECRET) return json({ error: 'Fitur album privat belum aktif di server (TOKEN_SECRET belum diisi)' }, 503);
-        const ip = req.headers.get('CF-Connecting-IP') || 'unknown', rk = 'rl:unlock:' + ip;
+        const ip = clientIp(req, env), rk = 'rl:unlock:' + ip;
         const tries = Number(await env.ORDERS.get(rk)) || 0;
         if (tries >= 30) return json({ error: 'Terlalu banyak percobaan. Coba lagi sekitar 15 menit lagi.' }, 429);
         const { albumId, derived } = await req.json();
@@ -185,7 +190,7 @@ export default {
         const sel = [...new Set(ids)];
         if (!sel.every(i => valid.has(i))) return json({ error: 'ada foto yang bukan dari album ini' }, 400);
         const c = await payCfg(env, folder), PRICE = c.price;
-        const o = { folder, vid, ip: req.headers.get('CF-Connecting-IP') || 'unknown', ids: sel, status: 'pending', prod: c.prod };
+        const o = { folder, vid, ip: clientIp(req, env), ids: sel, status: 'pending', prod: c.prod };
         const usedVid = Number(await env.ORDERS.get(freeKey(o))) || 0, usedIp = Number(await env.ORDERS.get(ipKey(o))) || 0;
         const freeLeft = Math.max(0, Math.min(c.free - usedVid, c.freeIp - usedIp));
         o.free = PRICE === 0 ? 0 : Math.min(freeLeft, sel.length);

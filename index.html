@@ -1019,7 +1019,7 @@
   };
 
   // ── GALLERY + PEMBAYARAN (lewat Cloudflare Worker, lihat folder worker/) ──
-  const WORKER_URL = 'https://rams-gallery.ramsgallery.workers.dev'; // contoh: https://rams-gallery.namakamu.workers.dev
+  const WORKER_URL = '/api'; // lewat proxy Vercel (api/[...path].js) -> Cloudflare Worker
   const esc = t => String(t).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const $ = id => document.getElementById(id);
   const W = p => WORKER_URL.replace(/\/$/, '') + p;
@@ -1029,7 +1029,9 @@
   let CFG = null, galFiles = [], galSel = new Set(), galBusy = false, lbIdx = 0, galAlbum = null, galFolder = null;
 
   async function api(path, body) {
-    const r = await fetch(W(path), body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : undefined);
+    let r;
+    try { r = await fetch(W(path), body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : undefined); }
+    catch (e) { throw new Error('Koneksi ke server foto gagal. Coba ganti jaringan (WiFi/data seluler), matikan VPN, atau buka lewat Chrome/Safari.'); }
     const d = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status));
     return d;

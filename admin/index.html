@@ -601,14 +601,14 @@
   }
 
   // ── PERMINTAAN EDIT ──
-  const WORKER_URL = 'https://rams-gallery.ramsgallery.workers.dev';   // dipakai untuk menampilkan thumbnail foto di sini (opsional)
+  const WORKER_URL = '/api';   // dipakai untuk menampilkan thumbnail foto di sini (opsional)
   const escA = t => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const EDIT_STATUS = { baru: 'Baru', dikerjakan: 'Dikerjakan', selesai: 'Selesai' };
   let editDocs = [], editFilter = 'semua', unsubEdits = null;
   const waNum = n => { let d = String(n || '').replace(/\D/g, ''); if (d.startsWith('0')) d = '62' + d.slice(1); return d; };
   const fmtTime = ts => ts && ts.toDate ? ts.toDate().toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' }) : '-';
   function editCardHTML(d) {
-    const thumbs = /^https:\/\//.test(WORKER_URL) ? `<div class="ed-thumbs">${d.files.map(f => `<img loading="lazy" src="${escA(WORKER_URL.replace(/\/$/, ''))}/thumb/${escA(f.id)}?w=200" title="${escA(f.name)}"/>`).join('')}</div>` : '';
+    const thumbs = /^(https:\/\/|\/)/.test(WORKER_URL) ? `<div class="ed-thumbs">${d.files.map(f => `<img loading="lazy" src="${escA(WORKER_URL.replace(/\/$/, ''))}/thumb/${escA(f.id)}?w=200" title="${escA(f.name)}"/>`).join('')}</div>` : '';
     const msg = `Halo ${d.clientName}, permintaan edit ${d.code} (${d.files.length} foto, album ${d.albumName}) sudah kami terima. Nanti kami kabari kalau sudah selesai ya.`;
     return `<div class="ed-card" data-id="${escA(d.id)}">
       <div class="ed-head"><div><span class="ed-code">${escA(d.code)}</span><span class="ed-time">${escA(fmtTime(d.createdAt))}</span></div>
@@ -984,7 +984,7 @@
       // jumlah foto otomatis dari folder Drive (cadangan: angka manual kalau gagal)
       let fotoCount = parseInt(document.getElementById('modalFoto').value) || 0;
       const fm = document.getElementById('modalDrive').value.match(/folders\/([\w-]+)|[?&]id=([\w-]+)/);
-      if (fm && /^https:\/\//.test(WORKER_URL)) {
+      if (fm && /^(https:\/\/|\/)/.test(WORKER_URL)) {
         try {
           const r = await fetch(WORKER_URL.replace(/\/$/, '') + '/count?folder=' + (fm[1] || fm[2]));
           const d = await r.json().catch(() => ({}));

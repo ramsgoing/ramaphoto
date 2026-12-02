@@ -119,3 +119,15 @@ service firebase.storage {
 Fitur lihat/download foto dan pembayaran dijalankan oleh Cloudflare Worker di folder `worker/`.
 Ikuti `worker/README.md`, lalu isi `GANTI_WORKER_URL` di `index.html`.
 Folder Drive album harus di-share ke service account (bukan publik).
+
+
+## Proxy Vercel (supaya foto bisa dimuat di jaringan yang memblokir workers.dev)
+
+Web memanggil `/api/*` di domain Vercel, lalu `api/[...path].js` meneruskannya ke Worker.
+Webhook Midtrans tetap langsung ke alamat Worker (workers.dev).
+
+1. Buat rahasia acak (mis. `openssl rand -hex 24`).
+2. Worker: `cd worker && wrangler secret put PROXY_SECRET` lalu `wrangler deploy`.
+3. Vercel: Project Settings -> Environment Variables -> `PROXY_SECRET` (nilai sama) -> Redeploy.
+
+Tanpa PROXY_SECRET semuanya tetap jalan, tapi semua pengunjung terhitung satu IP (batas kode & kuota gratis per IP jadi bersama).
