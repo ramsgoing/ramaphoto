@@ -37,6 +37,24 @@ async function listFolder(env, folder) {
 // IP pengunjung: lewat proxy Vercel hanya dipercaya kalau x-proxy-secret cocok (secret PROXY_SECRET)
 const clientIp = (req, env) => (env.PROXY_SECRET && eq(req.headers.get('x-proxy-secret') || '', env.PROXY_SECRET) && req.headers.get('x-client-ip')) || req.headers.get('CF-Connecting-IP') || 'unknown';
 
+// ── verifikasi Firebase ID token (hanya admin yang login boleh memanggil /admin/*) ──
+const b64uBytes = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(s.length / 4) * 4, '=')), c => c.charCodeAt(0));
+async function verifyFirebaseToken(env, tok) {
+  try {
+    const [h, p, s] = String(tok || '').split('.');
+    if (!s) return null;
+    const head = JSON.parse(new TextDecoder().decode(b64uBytes(h))), pay = JSON.parse(new TextDecoder().decode(b64uBytes(p)));
+    const pid = env.FIREBASE_PROJECT_ID;
+    if (head.alg !== 'RS256' || !pid || pay.aud !== pid || pay.iss !== 'https://securetoken.google.com/' + pid || !pay.sub || pay.exp * 1000 < Date.now()) return null;
+    const jwks = await (await fetch('https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com', { cf: { cacheTtl: 3600, cacheEverything: true } })).json();
+    const jwk = (jwks.keys || []).find(k => k.kid === head.kid);
+    if (!jwk) return null;
+    const key = await crypto.subtle.importKey('jwk', jwk, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']);
+    const ok = await crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, b64uBytes(s), new TextEncoder().encode(h + '.' + p));
+    return ok ? pay : null;
+  } catch (e) { return null; }
+}
+
 const mt = prod => prod
   ? { snap: 'https://app.midtrans.com/snap/v1/transactions', api: 'https://api.midtrans.com', js: 'https://app.midtrans.com/snap/snap.js' }
   : { snap: 'https://app.sandbox.midtrans.com/snap/v1/transactions', api: 'https://api.sandbox.midtrans.com', js: 'https://app.sandbox.midtrans.com/snap/snap.js' };
@@ -131,7 +149,7 @@ const locked = async (env, folder, token) => !!(await privAlbum(env, folder)) &&
 
 export default {
   async fetch(req, env) {
-    const cors = { 'access-control-allow-origin': env.ALLOWED_ORIGIN || '*', 'access-control-allow-methods': 'GET,POST,OPTIONS', 'access-control-allow-headers': 'content-type' };
+    const cors = { 'access-control-allow-origin': env.ALLOWED_ORIGIN || '*', 'access-control-allow-methods': 'GET,POST,OPTIONS', 'access-control-allow-headers': 'content-type,authorization' };
     const json = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { ...cors, 'content-type': 'application/json' } });
     if (req.method === 'OPTIONS') return new Response(null, { headers: cors });
     const url = new URL(req.url), p = url.pathname;
@@ -161,6 +179,13 @@ export default {
         const f = url.searchParams.get('folder') || '';
         if (!/^[\w-]+$/.test(f)) return json({ error: 'folder salah' }, 400);
         if (await locked(env, f, url.searchParams.get('t'))) return json({ error: 'Album privat: kode akses diperlukan', code: 'locked' }, 403);
+        return json(await listFolder(env, f));
+      }
+
+      if (p === '/admin/list') {   // daftar foto untuk picker thumbnail (album privat pun boleh, tapi hanya admin login)
+        if (!(await verifyFirebaseToken(env, (req.headers.get('authorization') || '').replace(/^Bearer\s+/i, '')))) return json({ error: 'Perlu login admin' }, 401);
+        const f = url.searchParams.get('folder') || '';
+        if (!/^[\w-]+$/.test(f)) return json({ error: 'folder salah' }, 400);
         return json(await listFolder(env, f));
       }
 

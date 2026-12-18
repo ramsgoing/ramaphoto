@@ -211,6 +211,24 @@
     .pay-warn { background:color-mix(in srgb,var(--gold) 8%,transparent); }
     tr.album-row-over td { background:color-mix(in srgb,var(--gold) 6%,transparent) !important; }
     :focus-visible { outline:2px solid var(--gold); outline-offset:2px; }
+  
+    /* picker thumbnail dari Drive */
+    .thumb-upload { height:auto; aspect-ratio:433/242; min-height:130px; }
+    .btn-drive-pick { width:100%; margin-top:8px; padding:11px; border-radius:999px; border:1px solid var(--border); background:var(--surface); color:var(--text); font:600 13px inherit; font-family:inherit; cursor:pointer; }
+    .btn-drive-pick:hover { border-color:var(--gold); color:var(--gold); }
+    .dp-overlay { position:fixed; inset:0; background:rgba(20,21,28,.55); display:none; align-items:center; justify-content:center; z-index:400; padding:20px; }
+    .dp-overlay.open { display:flex; }
+    .dp-box { background:var(--surface); border-radius:18px; width:100%; max-width:820px; max-height:88vh; overflow:auto; padding:24px; }
+    .dp-head { display:flex; align-items:center; justify-content:space-between; margin-bottom:6px; }
+    .dp-head h3 { font-size:18px; font-weight:800; letter-spacing:-.02em; }
+    .dp-status { font-size:12px; color:var(--muted); margin:4px 0 14px; min-height:16px; }
+    .dp-label { font-size:11px; font-weight:700; letter-spacing:.08em; color:var(--muted); margin:14px 0 8px; }
+    .dp-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:8px; }
+    .dp-item { position:relative; padding:0; border:2px solid transparent; border-radius:10px; overflow:hidden; background:var(--surface3); cursor:pointer; aspect-ratio:3/2; }
+    .dp-item:hover, .dp-item:focus-visible { border-color:var(--gold); }
+    .dp-item img { width:100%; height:100%; object-fit:cover; display:block; }
+    .dp-star { position:absolute; top:6px; left:6px; background:var(--gold); color:var(--on-accent); font-size:10px; font-weight:700; padding:3px 8px; border-radius:99px; }
+    .dp-more { display:block; margin:16px auto 0; padding:10px 22px; border-radius:999px; border:1px solid var(--border); background:var(--surface); color:var(--text); font:600 13px inherit; font-family:inherit; cursor:pointer; }
   </style>
 </head>
 <body>
@@ -323,7 +341,8 @@
                 <span id="heroBgUploadLabel">Klik untuk upload foto background</span>
                 <img class="thumb-upload-preview" id="heroBgPreview"/>
               </div>
-              <div class="upload-progress">
+              <button type="button" class="btn-drive-pick" onclick="openDrivePicker()">Pilih dari Google Drive</button>
+      <div class="upload-progress">
                 <div class="upload-bar-wrap" id="heroBgBarWrap"><div class="upload-bar" id="heroBgBar"></div></div>
                 <div class="upload-status" id="heroBgStatus"></div>
               </div>
@@ -876,6 +895,109 @@
     document.getElementById('albumModal').classList.add('open');
   };
 
+
+  // ── PILIH THUMBNAIL DARI DRIVE ──
+  const dpEl = id => document.getElementById(id);
+  const dpThumb = (id, w) => WORKER_URL.replace(/\/$/, '') + '/thumb/' + id + '?w=' + w;
+  let dpFiles = [], dpShown = 0, dpRun = 0;
+  const DP_PAGE = 60;
+  const dpItem = (f, star) => `<button type="button" class="dp-item" onclick="pickDrive('${f.id}')" title="${(f.name || '').replace(/"/g, '')}"><img loading="lazy" src="${dpThumb(f.id, 300)}" alt="">${star ? '<span class="dp-star">★ Saran</span>' : ''}</button>`;
+
+  window.closeDrivePicker = () => { dpRun++; dpEl('dpOverlay').classList.remove('open'); };
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && dpEl('dpOverlay').classList.contains('open')) window.closeDrivePicker(); });
+
+  window.renderDpMore = () => {
+    const next = dpFiles.slice(dpShown, dpShown + DP_PAGE);
+    dpEl('dpGrid').insertAdjacentHTML('beforeend', next.map(f => dpItem(f, false)).join(''));
+    dpShown += next.length;
+    dpEl('dpMore').style.display = dpShown < dpFiles.length ? 'block' : 'none';
+  };
+
+  window.openDrivePicker = async () => {
+    const m = dpEl('modalDrive').value.match(/folders\/([\w-]+)|[?&]id=([\w-]+)/);
+    if (!m) { showToast('Isi link folder Google Drive dulu.', 'error'); return; }
+    const folder = m[1] || m[2];
+    dpEl('dpOverlay').classList.add('open');
+    dpEl('dpStatus').textContent = 'Memuat daftar foto...';
+    dpEl('dpSuggestWrap').style.display = 'none'; dpEl('dpSuggest').innerHTML = ''; dpEl('dpGrid').innerHTML = ''; dpEl('dpMore').style.display = 'none';
+    try {
+      const tok = await auth.currentUser.getIdToken();
+      const r = await fetch(WORKER_URL.replace(/\/$/, '') + '/admin/list?folder=' + folder, { headers: { authorization: 'Bearer ' + tok } });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || !Array.isArray(d)) throw new Error(d.error || ('HTTP ' + r.status));
+      if (!d.length) { dpEl('dpStatus').textContent = 'Folder ini belum berisi foto (atau belum di-share ke service account).'; return; }
+      dpFiles = d; dpShown = 0; window.renderDpMore();
+      dpEl('dpStatus').textContent = d.length + ' foto. Menganalisis saran...';
+      dpSuggest();
+    } catch (e) { dpEl('dpStatus').textContent = 'Gagal memuat foto: ' + e.message; }
+  };
+
+  // skor tiap foto: ketajaman (variance Laplacian), exposure, kontras, orientasi
+  function dpScore(id) {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const W = 160, H = Math.max(40, Math.round(img.naturalHeight * W / img.naturalWidth));
+          const c = document.createElement('canvas'); c.width = W; c.height = H;
+          const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(img, 0, 0, W, H);
+          const px = x.getImageData(0, 0, W, H).data, g = new Float32Array(W * H);
+          let sum = 0, clip = 0;
+          for (let i = 0; i < W * H; i++) { const v = .299 * px[i * 4] + .587 * px[i * 4 + 1] + .114 * px[i * 4 + 2]; g[i] = v; sum += v; if (v < 10 || v > 245) clip++; }
+          const mean = sum / (W * H); let vs = 0; for (let i = 0; i < W * H; i++) vs += (g[i] - mean) ** 2;
+          let ls = 0, lq = 0, n = 0;
+          for (let yy = 1; yy < H - 1; yy++) for (let xx = 1; xx < W - 1; xx++) { const i = yy * W + xx, l = 4 * g[i] - g[i - 1] - g[i + 1] - g[i - W] - g[i + W]; ls += l; lq += l * l; n++; }
+          resolve({ id, sharp: lq / n - (ls / n) ** 2, mean, std: Math.sqrt(vs / (W * H)), clip: clip / (W * H), ratio: img.naturalWidth / img.naturalHeight });
+        } catch (e) { reject(e); }
+      };
+      img.onerror = () => reject(new Error('gagal muat'));
+      img.src = dpThumb(id, 360);
+    });
+  }
+
+  async function dpSuggest() {
+    const token = ++dpRun, n = dpFiles.length, take = Math.min(36, n);
+    const idx = [...new Set(Array.from({ length: take }, (_, i) => Math.floor((i + .5) * n / take)))];
+    const q = idx.slice(), out = []; let done = 0;
+    const run = async () => {
+      while (q.length && token === dpRun) {
+        const i = q.shift();
+        try { out.push(await dpScore(dpFiles[i].id)); } catch (e) {}
+        done++; if (token === dpRun) dpEl('dpStatus').textContent = n + ' foto. Menganalisis saran ' + done + '/' + idx.length + '...';
+      }
+    };
+    await Promise.all([run(), run(), run(), run()]);
+    if (token !== dpRun) return;
+    if (!out.length) { dpEl('dpStatus').textContent = n + ' foto. Saran otomatis tidak tersedia, pilih manual.'; return; }
+    const sh = out.map(o => Math.sqrt(o.sharp)), lo = Math.min(...sh), hi = Math.max(...sh);
+    out.forEach((o, i) => {
+      const sharpN = hi > lo ? (sh[i] - lo) / (hi - lo) : .5;
+      const expo = Math.max(0, Math.min(1, 1 - Math.abs(o.mean - 118) / 118 * .8 - o.clip));
+      const contrast = Math.min(1, o.std / 64);
+      const land = o.ratio >= 1.3 ? 1 : o.ratio >= 1 ? .7 : .25;
+      o.score = .45 * sharpN + .25 * expo + .15 * contrast + .15 * land;
+    });
+    out.sort((a, b) => b.score - a.score);
+    dpEl('dpSuggest').innerHTML = out.slice(0, 6).map(o => dpItem(dpFiles.find(f => f.id === o.id), true)).join('');
+    dpEl('dpSuggestWrap').style.display = 'block';
+    dpEl('dpStatus').textContent = n + ' foto. Saran dari ' + out.length + ' foto sampel. Klik satu foto untuk dipakai sebagai thumbnail.';
+  }
+
+  window.pickDrive = async id => {
+    dpEl('dpStatus').textContent = 'Mengambil foto...';
+    try {
+      const r = await fetch(dpThumb(id, 1000));
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const blob = await r.blob();
+      selectedFile = blob;
+      dpEl('thumbFileInput').value = '';
+      const pv = dpEl('thumbPreview'); pv.src = URL.createObjectURL(blob); pv.style.display = 'block';
+      document.querySelector('.thumb-upload-label').style.display = 'none';
+      document.querySelector('#thumbUploadArea svg').style.display = 'none';
+      window.closeDrivePicker();
+    } catch (e) { dpEl('dpStatus').textContent = 'Gagal mengambil foto: ' + e.message; }
+  };
+
   window.closeModal = () => {
     document.getElementById('albumModal').classList.remove('open');
     document.getElementById('thumbFileInput').value = '';
@@ -1157,5 +1279,16 @@
     });
   });
 </script>
+
+<div class="dp-overlay" id="dpOverlay" onclick="if(event.target===this)closeDrivePicker()">
+  <div class="dp-box" role="dialog" aria-modal="true" aria-label="Pilih thumbnail dari Drive">
+    <div class="dp-head"><h3>Pilih thumbnail dari Drive</h3><button class="btn-close" onclick="closeDrivePicker()">×</button></div>
+    <div class="dp-status" id="dpStatus"></div>
+    <div id="dpSuggestWrap" style="display:none"><div class="dp-label">★ SARAN (ketajaman, exposure, kontras, orientasi)</div><div class="dp-grid" id="dpSuggest"></div></div>
+    <div class="dp-label">SEMUA FOTO</div>
+    <div class="dp-grid" id="dpGrid"></div>
+    <button class="dp-more" id="dpMore" style="display:none" onclick="renderDpMore()">Muat lebih banyak</button>
+  </div>
+</div>
 </body>
 </html>

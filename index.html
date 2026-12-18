@@ -1177,7 +1177,7 @@
       if (d.status === 'failed') throw new Error('Pembayaran gagal atau kedaluwarsa.');
       detail = d.detail || detail;
       denied = /menolak pengecekan/.test(d.detail || '') ? denied + 1 : 0;
-      if (denied >= 2) throw new Error('Server tidak bisa memverifikasi pembayaran: ' + detail + '\nOrder ID: ' + id + '\nHubungi admin kalau kamu sudah membayar.');
+      if (denied >= 20) throw new Error('Server tidak bisa memverifikasi pembayaran: ' + detail + '\nOrder ID: ' + id + '\nHubungi admin kalau kamu sudah membayar.');
       await new Promise(r => setTimeout(r, 3000));
     }
     throw new Error('Pembayaran belum terkonfirmasi' + (detail ? ' (' + detail + ')' : '') + '. Kalau sudah bayar, hubungi admin dengan Order ID: ' + id);
