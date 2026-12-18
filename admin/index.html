@@ -213,7 +213,7 @@
     :focus-visible { outline:2px solid var(--gold); outline-offset:2px; }
   
     /* picker thumbnail dari Drive */
-    .thumb-upload { height:auto; aspect-ratio:433/242; min-height:130px; }
+    #thumbUploadArea { height:auto; aspect-ratio:433/242; min-height:130px; }
     .btn-drive-pick { width:100%; margin-top:8px; padding:11px; border-radius:999px; border:1px solid var(--border); background:var(--surface); color:var(--text); font:600 13px inherit; font-family:inherit; cursor:pointer; }
     .btn-drive-pick:hover { border-color:var(--gold); color:var(--gold); }
     .dp-overlay { position:fixed; inset:0; background:rgba(20,21,28,.55); display:none; align-items:center; justify-content:center; z-index:400; padding:20px; }
@@ -341,8 +341,7 @@
                 <span id="heroBgUploadLabel">Klik untuk upload foto background</span>
                 <img class="thumb-upload-preview" id="heroBgPreview"/>
               </div>
-              <button type="button" class="btn-drive-pick" onclick="openDrivePicker()">Pilih dari Google Drive</button>
-      <div class="upload-progress">
+              <div class="upload-progress">
                 <div class="upload-bar-wrap" id="heroBgBarWrap"><div class="upload-bar" id="heroBgBar"></div></div>
                 <div class="upload-status" id="heroBgStatus"></div>
               </div>
@@ -421,6 +420,7 @@
         <span class="thumb-upload-label">Klik untuk upload foto thumbnail</span>
         <img class="thumb-upload-preview" id="thumbPreview"/>
       </div>
+      <button type="button" class="btn-drive-pick" onclick="openDrivePicker()">Pilih dari Google Drive</button>
       <div class="upload-progress">
         <div class="upload-bar-wrap" id="uploadBarWrap"><div class="upload-bar" id="uploadBar"></div></div>
         <div class="upload-status" id="uploadStatus"></div>
